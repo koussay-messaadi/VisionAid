@@ -1,0 +1,48 @@
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+google-services.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.so
+venv/
+.venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+data/
+*.mp3
+*.wav
+
+# --- Datasets / large weights (tracked separately, never pushed) ---
+*.zip
+*.pt
+*.onnx
+*.engine
+!edge-pi/models/**/*.bin
+!edge-pi/models/**/*.xml
+
+# --- Android / Gradle ---
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# --- Docker / OS / IDE ---
+docker-data/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
