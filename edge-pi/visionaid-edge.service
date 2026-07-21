@@ -1,0 +1,15 @@
+[Unit]
+Description=VisionAid edge inference node (OpenVINO + VL53L0X)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/VisionAid/edge-pi
+ExecStart=/home/pi/VisionAid/edge-pi/.venv/bin/python inference_pi.py --model models/yolo26n_int8_openvino_model --threshold 150
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
