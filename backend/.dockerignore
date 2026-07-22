@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+*.zip
+*.pt
+*.onnx
+paper 1/
+paper 2/
+PIDEV/
+mock/*.jpg
+*.mp3
+*.wav
+.git/

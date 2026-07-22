@@ -1,0 +1,29 @@
+# Environment variables (API keys, secrets)
+.env
+.env.*
+!.env.example
+
+# Python caches and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environment
+env/
+venv/
+.venv/
+env.bak/
+venv.bak/
+
+# Data and generated files
+data/
+*.mp3
+*.wav
+*.json
+
+# IDEs and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
