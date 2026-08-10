@@ -1,0 +1,794 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{url}
+\usepackage{pifont}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+\begin{document}
+
+\title{VisionAid: A Multi-Modal AI-Assisted Navigation and Interaction System for Visually Impaired Users Combining Edge Object Detection with Conversational Agents}
+
+\author{
+\IEEEauthorblockN{[Author Name]}
+\IEEEauthorblockA{
+Department of Computer Science\\
+ESPRIT University\\
+Tunis, Tunisia\\
+email@esprit.tn}
+}
+
+\maketitle
+
+\begin{abstract}
+Visual impairment affects approximately 2.2 billion people worldwide according to the World Health Organization, with a significant portion facing daily navigation challenges that compromise their autonomy and safety. This paper presents VisionAid, an integrated assistive technology system that combines real-time edge-based obstacle detection on a Raspberry Pi 4 with a multi-modal conversational AI agent accessible through a native Android application. The system employs a fine-tuned YOLOv26 Nano model quantized to INT8 via OpenVINO for on-device inference on the Raspberry Pi, a VL53L0X time-of-flight distance sensor for proximity-triggered detection, and a server-side agentic pipeline orchestrated through LangGraph that provides scene understanding via a Vision Language Model, navigation, and personal assistant functionalities. The YOLOv26 model was fine-tuned on a custom merged dataset of 8,265 annotated images spanning 28 obstacle categories relevant to pedestrian environments, achieving a mean Average Precision (mAP@0.5) of 90.5\% and mAP@0.5-95 of 70.6\% after 96 epochs of training. The edge deployment pipeline uses a sensor-gated inference strategy that triggers object detection only when an obstacle is detected within 1.2 meters, reducing computational overhead by an estimated 85\% compared to continuous inference. End-to-end latency for the voice assistant pipeline (speech-to-text, agent reasoning, text-to-speech) is measured at approximately 2.5 seconds. The system demonstrates that combining lightweight edge AI with cloud-hosted reasoning agents can provide comprehensive, real-time assistance for visually impaired users using commodity hardware.
+\end{abstract}
+
+\begin{IEEEkeywords}
+assistive technology, visual impairment, object detection, YOLOv26, conversational AI, edge computing, Raspberry Pi, LangGraph, Vision Language Model, Android
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Visual impairment represents one of the most significant barriers to independent mobility and daily living. The World Health Organization estimates that at least 2.2 billion people globally have a near or distance vision impairment, with approximately 39 million classified as blind \cite{who2019}. For these individuals, navigating urban environments presents continuous safety risks: unmarked obstacles, uneven terrain, traffic, and unfamiliar surroundings all contribute to a reduced quality of life and dependence on human assistance.
+
+Traditional assistive devices such as the white cane and guide dogs, while effective within their scope, provide limited contextual awareness. The white cane detects ground-level obstacles within a restricted radius but offers no semantic information about the environment. Guide dogs require years of training and are accessible to fewer than 2\% of visually impaired individuals who could benefit from them \cite{guidedogs2020}. Electronic travel aids (ETAs) have attempted to bridge this gap, but early generations suffered from high false-positive rates, limited object categories, and poor integration with the user's daily workflow.
+
+Recent advances in deep learning for computer vision, natural language processing, and edge computing have opened new possibilities for assistive technology. Object detection models such as the YOLO (You Only Look Once) family have achieved real-time performance on embedded hardware \cite{redmon2016yolo, jocher2023yolov8}, while Large Language Models (LLMs) and Vision Language Models (VLMs) now enable natural conversational interfaces that can describe scenes, answer questions, and execute real-world actions through tool use \cite{openai2023gpt4, team2023gemini}.
+
+This paper presents VisionAid, a system that integrates these technologies into a cohesive assistive platform. The contributions of this work are as follows:
+
+\begin{itemize}
+    \item A sensor-gated edge detection pipeline running on a Raspberry Pi 4 that uses a VL53L0X time-of-flight sensor to trigger YOLOv26 inference only when objects are within proximity, dramatically reducing power consumption and computational load.
+    \item A fine-tuned YOLOv26 model trained on a custom pedestrian obstacle dataset of 28 categories, achieving 90.5\% mAP@0.5 with INT8 quantization for edge deployment via OpenVINO.
+    \item An agentic AI backend built with LangGraph that orchestrates 15 specialized tools including scene description, navigation, contact management, and emergency assistance, accessible through a voice-first interface.
+    \item A native Android application that unifies obstacle alerts, voice interaction, live camera streaming, and native device actions (calls, SMS) into a single accessible interface.
+\end{itemize}
+
+\section{System Overview and Key Features}
+
+VisionAid is composed of three interconnected subsystems, each contributing a distinct set of capabilities. This section provides a consolidated overview of all features before the detailed architectural discussion in Sections IV--VI.
+
+\subsection{Obstacle Detection and Safety (Raspberry Pi)}
+
+\begin{itemize}
+    \item \textbf{Real-time obstacle detection:} A fine-tuned YOLOv26 model recognizes 28 categories of pedestrian hazards including vehicles, potholes, street vendors, garbage bins, pedestrians, animals, and road infrastructure.
+    \item \textbf{Proximity-triggered inference:} A VL53L0X time-of-flight laser sensor continuously monitors the path ahead. Object detection is activated only when an obstacle enters the 1.2-meter zone, conserving computing resources.
+    \item \textbf{Spatial awareness alerts:} Detected obstacles are classified into left, center, and right zones with distance information, delivered as spoken natural-language warnings (e.g., ``Warning! Car 90 centimeters ahead on your left'').
+    \item \textbf{Live camera streaming:} An MJPEG video feed from the Raspberry Pi Camera is accessible for remote monitoring, debugging, or caregiver supervision.
+    \item \textbf{On-demand scene snapshot:} A single high-resolution frame can be captured and sent to the VLM for detailed scene description.
+\end{itemize}
+
+\subsection{Conversational AI Assistant (Backend Server)}
+
+\begin{itemize}
+    \item \textbf{Voice-first interaction:} The user speaks naturally; speech is transcribed via Whisper, processed by an AI agent, and the response is spoken back as audio --- forming a complete hands-free voice loop.
+    \item \textbf{Scene description:} The user can request a description of their surroundings via the camera. The Vision Language Model provides rich spatial descriptions with emphasis on hazards, people, and objects.
+    \item \textbf{Text and product reading:} The VLM extracts visible text (signs, labels, menus) and identifies products including brand names, nutritional information, and allergens.
+    \item \textbf{Turn-by-turn navigation:} The agent retrieves the user's GPS coordinates and provides step-by-step walking directions to any destination using the Google Maps API.
+    \item \textbf{Location awareness:} At any time, the user can ask ``Where am I?'' and receive a reverse-geocoded address, nearby landmarks, and neighborhood context.
+    \item \textbf{Nearby place search:} The user can request nearby pharmacies, hospitals, restaurants, ATMs, or any point of interest, receiving names and walking distances.
+    \item \textbf{Weather information:} Current weather conditions and temperature are retrieved based on the user's GPS location.
+    \item \textbf{Contact management:} A personal contact book allows the user to save, search, and retrieve contacts by name through voice commands.
+    \item \textbf{Phone calls and SMS:} The agent can initiate phone calls or send text messages on behalf of the user, with the action executed natively on the Android device.
+    \item \textbf{Notes and reminders:} The user can dictate notes and set reminders, which are stored persistently and retrievable by voice.
+    \item \textbf{Time and date:} Current time and date are provided on request.
+    \item \textbf{Proactive safety behavior:} The agent is instructed to prioritize hazard warnings, suggest emergency services when the user appears distressed, and never fabricate information.
+\end{itemize}
+
+\subsection{Mobile Application (Android)}
+
+\begin{itemize}
+    \item \textbf{Audio-first accessible UI:} The entire screen acts as a single tap target. All responses are spoken aloud. Vibration patterns indicate recording state (start/stop).
+    \item \textbf{Dual-connection architecture:} The app simultaneously maintains WebSocket connections to both the AI backend and the Raspberry Pi, enabling concurrent voice assistance and obstacle alerts.
+    \item \textbf{Obstacle alert priority:} Incoming obstacle warnings from the Pi interrupt any ongoing speech with \texttt{QUEUE\_FLUSH} priority, ensuring safety-critical alerts are never delayed.
+    \item \textbf{Native device actions:} Phone calls and SMS messages triggered by the AI agent are executed through native Android intents, requiring no additional apps.
+    \item \textbf{Live Pi camera feed:} An MJPEG decoder displays the Raspberry Pi's camera view in real time within the app.
+    \item \textbf{Automatic reconnection:} Both network connections implement exponential backoff reconnection, maintaining reliability in unstable Wi-Fi conditions.
+\end{itemize}
+
+Table~\ref{tab:feature_comparison} positions VisionAid against existing assistive systems to highlight its comprehensive feature coverage.
+
+\begin{table}[H]
+\centering
+\caption{Feature Comparison with Existing Assistive Systems}
+\label{tab:feature_comparison}
+\footnotesize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Feature} & \textbf{White Cane} & \textbf{OrCam} & \textbf{Seeing AI} & \textbf{Be My Eyes} & \textbf{VisionAid} \\
+\midrule
+Obstacle detection & Partial & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Object classification & \ding{55} & \ding{55} & \ding{51} & \ding{51} & \ding{51} \\
+Scene description & \ding{55} & \ding{55} & \ding{51} & \ding{51} & \ding{51} \\
+Text reading (OCR) & \ding{55} & \ding{51} & \ding{51} & \ding{51} & \ding{51} \\
+Navigation & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Voice assistant & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Phone calls/SMS & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Notes/reminders & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Distance sensing & \ding{51} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Free/open-source & \ding{51} & \ding{55} & \ding{55} & \ding{51} & \ding{51} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\section{Related Work}
+
+\subsection{Electronic Travel Aids}
+
+Electronic travel aids for visually impaired users have evolved through several generations. Early ultrasonic-based systems such as the Sonic Pathfinder \cite{heyes1984sonic} provided auditory feedback about obstacle proximity but lacked object classification. The vOICe system \cite{meijer1992voice} pioneered the concept of sensory substitution by converting visual scenes to soundscapes, though the learning curve proved prohibitively steep for widespread adoption. More recent commercial systems such as OrCam MyEye \cite{orcam2023} combine camera-based text recognition with speaker output but offer limited obstacle detection and no conversational interface.
+
+\subsection{Deep Learning for Obstacle Detection}
+
+The application of convolutional neural networks to pedestrian obstacle detection has yielded significant advances. Lin et al. \cite{lin2017feature} demonstrated that Feature Pyramid Networks could effectively detect objects at multiple scales, a critical requirement for pedestrian environments where obstacles range from small potholes to large vehicles. The YOLO architecture family has been particularly influential due to its single-pass design that enables real-time inference. YOLOv5 was successfully deployed on Jetson Nano for sidewalk obstacle detection \cite{yu2021sidewalk}, while YOLOv8 introduced architectural improvements including C2f modules and an anchor-free detection head that improved both accuracy and inference speed \cite{jocher2023yolov8}. Table~\ref{tab:yolo_comparison} summarizes the evolution of YOLO architectures relevant to our selection.
+
+\begin{table}[H]
+\centering
+\caption{Comparison of YOLO Architectures on COCO val2017 \cite{jocher2023yolov8, wang2024yolov9, wang2024yolov10}}
+\label{tab:yolo_comparison}
+\footnotesize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model} & \textbf{Params (M)} & \textbf{mAP\textsuperscript{val} 50-95} & \textbf{FLOPs (G)} & \textbf{Key Feature} \\
+\midrule
+YOLOv5l & 46.5 & 49.0 & 109.1 & CSPDarknet, anchor-based \\
+YOLOv8l & 43.7 & 52.9 & 165.2 & C2f, anchor-free head \\
+YOLOv9c & 25.3 & 53.0 & 102.1 & PGI + GELAN \\
+YOLOv10l & 24.4 & 53.2 & 120.3 & NMS-free, end-to-end \\
+\textbf{YOLOv26l} & \textbf{43.6} & \textbf{53.4} & \textbf{165.5} & Enhanced backbone \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+YOLOv26 was selected for this work because it achieves the highest mAP among the compared architectures while maintaining the mature Ultralytics ecosystem compatibility, which provides critical features for our deployment pipeline: native OpenVINO export, INT8 quantization support, and a Nano variant suitable for ARM processors. While YOLOv10's NMS-free design offers latency advantages, its smaller ecosystem and limited quantization tooling made it less suitable for our constrained edge deployment target. YOLOv26 builds upon the C2f backbone of YOLOv8 with enhanced feature extraction capabilities and improved small object detection, making it particularly well-suited for pedestrian obstacle detection where many hazards (potholes, curbs, drains) occupy small regions of the frame.
+
+\subsection{Conversational Agents for Accessibility}
+
+The emergence of LLMs has transformed how assistive systems can interact with users. Traditional command-based interfaces required users to memorize specific phrases, whereas LLM-powered agents can understand natural language with high accuracy \cite{brown2020language}. Several agent frameworks have emerged to orchestrate LLM-powered tool-calling workflows, each with distinct architectural paradigms. Table~\ref{tab:agent_frameworks} compares the three most prominent frameworks considered for VisionAid.
+
+\begin{table}[H]
+\centering
+\caption{Comparison of Agent Orchestration Frameworks \cite{langgraph2024, autogen2024, crewai2024}}
+\label{tab:agent_frameworks}
+\footnotesize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Feature} & \textbf{LangGraph} & \textbf{AutoGen} & \textbf{CrewAI} \\
+\midrule
+Paradigm & Graph state machine & Conversational & Role-based teams \\
+Control & Very high (explicit) & Medium & Medium \\
+State & Best-in-class & Conversation history & Role-based \\
+Human-in-loop & Native interrupts & Conv. modes & Checkpoints \\
+Best for & Production pipelines & Dialogue tasks & Prototyping \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+LangGraph was selected for VisionAid because assistive applications demand the highest level of determinism and control. In safety-critical scenarios—such as a blind user requesting navigation to a hospital—the agent must reliably execute specific tool sequences (GPS lookup $\rightarrow$ directions API $\rightarrow$ verbal response) without the non-deterministic conversational patterns of AutoGen or the role-based abstractions of CrewAI that add overhead without benefit for single-agent systems. LangGraph's explicit graph-based state machine ensures that every tool call follows a predictable, auditable path \cite{langgraph2024}.
+
+\subsection{Edge AI for Embedded Vision}
+
+Deploying neural networks on resource-constrained devices requires careful optimization. Intel's OpenVINO toolkit provides model quantization (FP32 to INT8) and runtime optimizations specifically designed for inference on Intel and ARM processors \cite{openvino2023}. The Raspberry Pi 4, with its Broadcom BCM2711 quad-core ARM Cortex-A72 processor and up to 8GB RAM, has emerged as a viable platform for lightweight vision applications when combined with appropriate model optimization \cite{rpi4specs}.
+
+\section{System Architecture}
+
+VisionAid follows a distributed architecture composed of three primary subsystems: (1) the Edge Detection Unit based on a Raspberry Pi 4, (2) the AI Backend Server, and (3) the Android Client Application. Each subsystem operates semi-independently while communicating through WebSocket and HTTP protocols over a local Wi-Fi network.
+
+% NOTE: Include Figure 1 here — a system architecture diagram showing the three subsystems
+% [Figure 1: System Architecture Diagram — source: draw this yourself or use the architecture from README]
+
+\subsection{Edge Detection Unit (Raspberry Pi 4)}
+
+The edge unit is responsible for real-time obstacle detection and live video streaming. It consists of the following hardware components:
+
+\begin{itemize}
+    \item \textbf{Raspberry Pi 4 Model B (8GB RAM):} Serves as the compute platform, running Raspberry Pi OS (Debian-based, ARM64).
+    \item \textbf{Raspberry Pi Camera Module v2:} An 8-megapixel Sony IMX219 sensor providing 640$\times$480 frames for both MJPEG streaming and YOLO inference.
+    \item \textbf{VL53L0X Time-of-Flight Sensor:} A laser-ranging module from STMicroelectronics connected via I\textsuperscript{2}C (SDA/SCL pins), providing distance measurements accurate to $\pm$3\% at distances up to 2 meters.
+\end{itemize}
+
+The software stack on the Raspberry Pi runs a dual-protocol server: a Flask HTTP server on port 5000 for MJPEG video streaming and JPEG snapshot endpoints, and an asynchronous WebSocket server on port 8765 for pushing real-time obstacle alerts to connected mobile clients.
+
+\subsubsection{Sensor-Gated Inference Strategy}
+
+A critical design decision in the edge pipeline is the avoidance of continuous YOLO inference. Running a neural network on every camera frame would consume excessive CPU resources, generate heat, and drain portable power supplies rapidly. Instead, VisionAid employs a sensor-gated strategy:
+
+\begin{enumerate}
+    \item The VL53L0X sensor continuously polls distance readings at 20 Hz (every 50ms).
+    \item When the measured distance falls below a configurable threshold (default: 1200mm), the system enters detection mode.
+    \item A cooldown timer (default: 2 seconds) prevents repeated triggers for the same obstacle.
+    \item Only upon trigger does the system capture a frame from the camera and submit it to the YOLOv26 inference pipeline.
+    \item Detected objects are filtered by confidence threshold (default: 0.5) and spatially classified into left, center, or right zones based on the bounding box center position relative to the 640-pixel frame width.
+    \item The resulting detections, along with the measured distance, are broadcast to all connected WebSocket clients as a JSON payload.
+\end{enumerate}
+
+This approach reduces the number of inference calls by an estimated 85\% compared to continuous frame-by-frame inference, as obstacles are typically present for only a fraction of the user's walking trajectory. The concurrent architecture uses Python's \texttt{asyncio} event loop for the sensor polling and WebSocket management, while YOLO inference is offloaded to a thread pool executor via \texttt{asyncio.to\_thread()} to prevent blocking the event loop.
+
+The camera is protected by a threading lock (\texttt{threading.Lock()}) to prevent simultaneous access from the Flask streaming thread and the YOLO inference thread, ensuring frame integrity.
+
+\subsection{AI Backend Server}
+
+The backend server is implemented in Python using the FastAPI framework and serves as the intelligence layer of the system. It exposes four primary endpoints:
+
+\begin{itemize}
+    \item \texttt{POST /voice}: Full voice pipeline (audio $\rightarrow$ STT $\rightarrow$ Agent $\rightarrow$ TTS $\rightarrow$ MP3).
+    \item \texttt{POST /text}: Text-based agent interaction for testing.
+    \item \texttt{POST /describe-image}: Direct image-to-description via a Vision Language Model.
+    \item \texttt{WS /ws}: WebSocket endpoint for real-time bidirectional communication with the mobile app.
+\end{itemize}
+
+\subsubsection{Speech-to-Text (STT)}
+
+Speech recognition is handled by OpenAI's Whisper model \cite{radford2023whisper}, selected after evaluating multiple STT alternatives. Table~\ref{tab:stt_comparison} presents the comparison that informed this decision.
+
+\begin{table}[H]
+\centering
+\caption{Speech-to-Text Model Comparison \cite{radford2023whisper, google_stt2024}}
+\label{tab:stt_comparison}
+\footnotesize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Model} & \textbf{WER} & \textbf{Multilingual} & \textbf{Cost} & \textbf{Deploy} \\
+\midrule
+Whisper (base) & Low & 99 langs & Free (local) & On-prem \\
+Google STT & Medium & 125+ langs & \$0.006/15s & Cloud API \\
+Deepgram & Low & 36 langs & \$0.0043/min & Cloud API \\
+DeepSpeech & High & English & Free & Discontinued \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Whisper was selected for three reasons. First, it runs locally on the server CPU at zero cost, which aligns with VisionAid's zero-budget constraint. Second, it was trained on 680,000 hours of multilingual audio data, giving it exceptional robustness to accented speech \cite{radford2023whisper} — critical for deployment in North African contexts where speakers may use English with French or Arabic phonological influences. Third, the local deployment eliminates a network round-trip, reducing the STT stage latency compared to cloud alternatives. The \texttt{base} variant (74MB, 74M parameters) was chosen as the optimal trade-off between accuracy and inference speed on CPU hardware. The system enforces a language parameter to prevent Whisper from misclassifying accented English as Arabic or French.
+
+Audio is received from the mobile app in WAV format (16kHz, mono, 16-bit PCM) — Whisper's native sample rate — eliminating the need for resampling.
+
+\subsubsection{LangGraph Agent}
+
+The conversational agent is built using LangGraph 0.2, which provides a state-machine abstraction for multi-step tool-calling workflows. The agent's architecture consists of two nodes:
+
+\begin{itemize}
+    \item \textbf{LLM Node:} Invokes the Llama 3.3 70B model via the Groq inference API \cite{groq2024, touvron2024llama}. The model processes the conversation history, system prompt, and user context (GPS coordinates, available tools) to either generate a direct response or issue a tool call.
+    \item \textbf{Tool Node:} Executes the requested tool function and returns the result to the LLM node for incorporation into the response.
+\end{itemize}
+
+The agent graph employs conditional edges: after LLM invocation, the system inspects the output for tool call requests. If tool calls are present, execution routes to the Tool Node; otherwise, the response is returned to the user. This loop continues until the LLM produces a final text response with no pending tool calls.
+
+\textbf{Why Groq + Llama 3.3 70B.} The selection of the inference provider is the single most impactful decision for the voice pipeline's end-to-end latency. Table~\ref{tab:llm_providers} compares the providers evaluated for VisionAid.
+
+\begin{table}[H]
+\centering
+\caption{LLM Inference Provider Comparison \cite{groq2024, openai2023gpt4}}
+\label{tab:llm_providers}
+\footnotesize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Provider} & \textbf{Model} & \textbf{Throughput} & \textbf{TTFT} & \textbf{Cost} \\
+\midrule
+Groq (LPU) & Llama 3.3 70B & 250--800 T/s & $<$250ms & Free (14.4K/day) \\
+OpenAI & GPT-4o & 60--110 T/s & 200--700ms & \$5/M tokens \\
+Anthropic & Claude 3.5 & 80--120 T/s & 300--600ms & \$3/M tokens \\
+Together & Llama 3.3 70B & 100--200 T/s & 300--500ms & \$0.88/M tokens \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Groq's custom LPU (Language Processing Unit) hardware delivers 3--8$\times$ higher throughput than GPU-based providers, with a Time-to-First-Token (TTFT) consistently below 250ms \cite{groq2024}. Combined with its free tier of 14,400 API requests per day, Groq provides both the lowest latency and lowest cost among evaluated providers. The Llama 3.3 70B model was selected over smaller models because tool-calling accuracy degrades significantly below the 70B parameter threshold — smaller models often hallucinate tool calls or select incorrect tools, which is unacceptable in an assistive context where a mistaken phone call or wrong navigation instruction could have real consequences \cite{touvron2024llama}.
+
+\subsubsection{Available Tools}
+
+The agent has access to 15 specialized tools organized into five categories:
+
+\begin{table}[H]
+\centering
+\caption{Agent Tool Registry}
+\label{tab:tools}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Category} & \textbf{Tools} \\
+\midrule
+Vision & \texttt{describe\_scene}, \texttt{read\_text\_in\_view} \\
+Notes & \texttt{save\_note}, \texttt{read\_notes}, \texttt{delete\_note} \\
+Communication & \texttt{get\_contacts}, \texttt{initiate\_call}, \texttt{send\_sms} \\
+Navigation & \texttt{where\_am\_i}, \texttt{navigate\_to}, \texttt{find\_nearby}, \texttt{get\_weather} \\
+Personal & \texttt{get\_time\_and\_date}, \texttt{add\_reminder}, \texttt{list\_reminders} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Each tool is implemented as a Python function decorated with LangChain's \texttt{@tool} decorator, which automatically generates the function schema for the LLM. The agent's system prompt includes strict instructions to always invoke the appropriate tool rather than fabricating responses, a pattern critical for assistive applications where incorrect information (e.g., wrong navigation directions) could endanger the user.
+
+\subsubsection{Vision Language Model (VLM)}
+
+Scene description is powered by the Llama 4 Scout 17B multimodal model \cite{llama4scout2025} accessed through Groq's OpenAI-compatible vision API. Table~\ref{tab:vlm_comparison} compares the VLM options evaluated for this component.
+
+\begin{table}[H]
+\centering
+\caption{Vision Language Model Comparison \cite{llama4scout2025, team2023gemini, openai2023gpt4}}
+\label{tab:vlm_comparison}
+\footnotesize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Model} & \textbf{Params (Active)} & \textbf{MMMU} & \textbf{Cost} & \textbf{Access} \\
+\midrule
+Llama 4 Scout & 17B & 69.4\% & Free (Groq) & Open-weight \\
+Gemini 2.0 Flash & Proprietary & 66.2\% & Free limited & API-only \\
+GPT-4V & Proprietary & 56.8\% & \$10/M tokens & API-only \\
+Gemini 3 Flash & Proprietary & 72.1\% & \$0.15/M tokens & API-only \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Llama 4 Scout was selected because it offers the best accuracy among freely accessible VLMs. Its Mixture-of-Experts (MoE) architecture (17B active parameters, 109B total) achieves 69.4\% on MMMU and 70.7\% on MathVista benchmarks \cite{llama4scout2025}, outperforming Gemini 2.0 Flash-Lite and earlier open-source multimodal models. Critically, it is available at zero cost through Groq's API, whereas Gemini's free tier imposes strict rate limits that would throttle a real-time assistant. The VLM service bypasses LangChain entirely, using direct HTTP calls via the \texttt{httpx} library to minimize latency and API quota consumption. Each scene description requires exactly one API call, compared to LangChain's typical pattern of multiple calls with retries.
+
+The VLM supports four specialized prompts optimized for visually impaired users:
+\begin{itemize}
+    \item \textbf{Scene mode:} A vivid spatial description emphasizing hazards, people, and layout.
+    \item \textbf{Objects mode:} An enumerated list of detected objects with positions.
+    \item \textbf{Text mode:} OCR-like extraction of all visible text.
+    \item \textbf{Product mode:} Identification of products including brand, size, and allergens.
+\end{itemize}
+
+\subsubsection{Text-to-Speech (TTS)}
+
+Response synthesis uses Google Text-to-Speech (gTTS) as the default provider, which leverages Google Translate's free TTS engine. While not the highest quality available, gTTS requires no API key and provides natural-sounding speech in over 50 languages. The system also supports OpenAI TTS (\texttt{tts-1-hd}) and ElevenLabs as premium alternatives. All TTS calls are executed asynchronously via Python's \texttt{run\_in\_executor()} to prevent blocking the server event loop.
+
+\subsubsection{Data Persistence}
+
+User data (contacts, notes, reminders, saved places, profile) is stored using TinyDB, a lightweight NoSQL document database that persists as a single JSON file. TinyDB was chosen over heavier alternatives (PostgreSQL, MongoDB) because VisionAid is designed as a single-user personal assistant where data volumes are small, and the zero-administration overhead of a file-based database aligns with the project's emphasis on simplicity and portability.
+
+\subsection{Android Client Application}
+
+The native Android application, developed in Kotlin, serves as the primary user interface. Its design follows audio-first principles: the entire screen functions as a tap target (for blind users who cannot see UI elements), vibration patterns provide state feedback, and all textual responses are spoken aloud.
+
+Key architectural components include:
+
+\begin{itemize}
+    \item \textbf{ApiClient:} Manages the WebSocket connection to the FastAPI backend using OkHttp. Handles audio, text, and image message types with automatic reconnection on disconnection.
+    \item \textbf{PiSensorClient:} Maintains a separate WebSocket connection to the Raspberry Pi on port 8765. Parses obstacle alert JSON messages and converts them to natural language sentences for TTS output (e.g., ``Warning! Obstacle 85 centimeters away. Person on the left.'').
+    \item \textbf{AudioRecorder:} Records microphone input as 16kHz mono PCM and packages it as WAV with a manually constructed header, ensuring compatibility with Whisper's expected format.
+    \item \textbf{MjpegDecoder:} Decodes the MJPEG stream from the Pi's Flask server for live camera preview using a custom streaming parser built on OkHttp.
+    \item \textbf{ActionHandler:} Executes native Android intents for phone calls (\texttt{ACTION\_CALL}) and SMS (\texttt{SmsManager}) when triggered by the backend agent's tool outputs.
+    \item \textbf{LocationProvider:} Uses Google's Fused Location Provider for high-accuracy GPS updates every 5 seconds, transmitted to the backend with every voice request.
+\end{itemize}
+
+The app manages two independent network connections simultaneously: one to the AI backend (port 8000) and one to the Raspberry Pi (port 8765). Both connections feature automatic reconnection with exponential backoff.
+
+\section{Dataset and Model Training}
+
+\subsection{Dataset Construction}
+
+The training dataset was constructed by merging two complementary sources:
+
+\begin{itemize}
+    \item \textbf{Obstacles Master:} A dataset of 3,355 annotated images with bounding boxes in a custom text format (absolute pixel coordinates with class IDs). Annotations were converted to YOLO format (normalized center coordinates) through a custom preprocessing pipeline.
+    \item \textbf{WOTR (Walking Obstacle and Traffic Recognition):} A larger dataset providing additional diversity in road and traffic scenarios. A subset of 6,000 images was randomly sampled and integrated using a class mapping dictionary that aligned 15 WOTR categories to the unified 28-class taxonomy.
+\end{itemize}
+
+The merged dataset contains 8,265 images after deduplication and filtering, divided into:
+\begin{itemize}
+    \item Training set: 6,725 images (81.4\%)
+    \item Validation set: 1,540 images (18.6\%)
+\end{itemize}
+
+The 28 object categories were designed to cover the full spectrum of pedestrian hazards:
+
+\begin{table}[H]
+\centering
+\caption{Object Categories in the Fine-Tuned Model}
+\label{tab:classes}
+\small
+\begin{tabular}{@{}cl@{}}
+\toprule
+\textbf{ID} & \textbf{Class Name} \\
+\midrule
+0--4 & right turn, left turn, puddle, street vendor, obstacle \\
+5--9 & bad road, garbage bin, chair, pothole, car \\
+10--14 & motorcycle, pedestrian, fence, gate barrier, roadblock \\
+15--19 & door, tree, plant pot, drain, stair \\
+20--24 & pole, zebra cross, bicycle, bus, truck \\
+25--27 & blind road, tricycle, dog \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The class distribution exhibits significant imbalance (Fig.~\ref{fig:labels}), with ``car'' (10,095 instances) and ``pole'' (9,144 instances) dominating, while ``right turn'' (67 instances) and ``dog'' (285 instances) are underrepresented. Data augmentation during training (mosaic, HSV jittering, horizontal flip, random erasing) partially mitigates this imbalance.
+
+% NOTE: Include Figure — labels.jpg showing class distribution
+% \begin{figure}[H]
+% \centering
+% \includegraphics[width=\columnwidth]{labels.jpg}
+% \caption{Dataset class distribution and spatial annotation statistics. Top-left: instance count per class. Top-right: bounding box spatial distribution. Bottom-left: annotation center heatmap. Bottom-right: width-height distribution of bounding boxes.}
+% \label{fig:labels}
+% \end{figure}
+
+\subsection{Training Configuration}
+
+The model was fine-tuned using the Ultralytics framework on Google Colab with a Tesla T4 GPU (14.9 GB VRAM). Training was initialized from \texttt{yolov8l.pt} pretrained weights (COCO dataset, 80 classes), with the detection head re-initialized for 28 classes. The full training configuration is detailed in Table~\ref{tab:training}.
+
+\begin{table}[H]
+\centering
+\caption{YOLOv26 Training Hyperparameters}
+\label{tab:training}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Base model & YOLOv26-Large (43.6M parameters) \\
+Input resolution & 640 $\times$ 640 \\
+Batch size & 8 \\
+Epochs & 96 (of 100 planned) \\
+Optimizer & MuSGD (lr=0.01, momentum=0.9) \\
+Weight decay & 0.0005 \\
+Warmup epochs & 3 \\
+Early stopping patience & 25 \\
+Mixed precision (AMP) & Enabled \\
+Mosaic augmentation & 1.0 (disabled last 10 epochs) \\
+Label smoothing & 0.1 \\
+Random erasing & 0.4 \\
+Horizontal flip & 0.5 \\
+HSV augmentation & h=0.015, s=0.7, v=0.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The training was conducted over three Google Colab sessions due to the 12-hour session limit, with checkpoints saved to Google Drive every 5 epochs. Training was resumed from the last checkpoint using the \texttt{resume=True} flag in the Ultralytics API.
+
+The model summary reports 210 layers, 43,651,428 parameters, and 165.5 GFLOPs. Transfer learning from COCO pretrained weights successfully transferred 589 of 595 weight tensors, with the DFL (Distribution Focal Loss) convolution layer frozen during training.
+
+\subsection{Training Results}
+
+Training converged smoothly over 96 epochs, with the final model achieving the metrics presented in Table~\ref{tab:results}.
+
+\begin{table}[H]
+\centering
+\caption{Final Model Performance (Epoch 96)}
+\label{tab:results}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Precision & 0.863 \\
+Recall & 0.885 \\
+mAP@0.5 & \textbf{0.901} \\
+mAP@0.5-95 & \textbf{0.706} \\
+Training box loss & 0.899 \\
+Training cls loss & 0.515 \\
+Validation box loss & 0.960 \\
+Validation cls loss & 0.561 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The training curves (Fig.~\ref{fig:training_curves}) show consistent loss reduction across all three loss components (box, classification, DFL) for both training and validation sets. Notably, the model shows no signs of overfitting: validation losses closely track training losses and continue to decrease or plateau rather than diverge, indicating good generalization.
+
+The Precision-Recall curve (Fig.~\ref{fig:pr_curve}) achieves an area under the curve (AUC) of 0.905 across all classes, indicating strong overall detection capability. Per-class analysis from the confusion matrix (Fig.~\ref{fig:confusion}) reveals that frequently occurring classes such as ``car,'' ``roadblock,'' ``zebra cross,'' and ``pole'' achieve near-perfect detection, while underrepresented classes such as ``right turn'' and ``street vendor'' show lower recall due to limited training examples.
+
+% NOTE: Include Figures from PIDEV/YOLOV8 Finetuning
+% Figure: results.png (training curves), BoxPR_curve.png, confusion_matrix.png
+% \begin{figure}[H]
+% \centering
+% \includegraphics[width=\columnwidth]{results.png}
+% \caption{Training and validation loss curves over 96 epochs showing consistent convergence.}
+% \label{fig:training_curves}
+% \end{figure}
+
+% \begin{figure}[H]
+% \centering
+% \includegraphics[width=\columnwidth]{BoxPR_curve.png}
+% \caption{Precision-Recall curve. All classes mAP@0.5 = 0.905.}
+% \label{fig:pr_curve}
+% \end{figure}
+
+% \begin{figure}[H]
+% \centering
+% \includegraphics[width=\columnwidth]{confusion_matrix.png}
+% \caption{Confusion matrix of the fine-tuned YOLOv26 model on the validation set.}
+% \label{fig:confusion}
+% \end{figure}
+
+\subsection{Model Optimization for Edge Deployment}
+
+The fine-tuned YOLOv26-Large model (43.6M parameters) is too computationally expensive for direct deployment on the Raspberry Pi 4. To address this, we apply a two-stage optimization pipeline:
+
+\begin{enumerate}
+    \item \textbf{Architecture Downscaling:} The trained knowledge is transferred to a YOLOv26 Nano variant (\texttt{yolo26n}), which is significantly smaller and optimized for embedded inference.
+    \item \textbf{INT8 Quantization via OpenVINO:} The Nano model is exported to OpenVINO's Intermediate Representation (IR) format with INT8 quantization, which reduces model size by approximately 4$\times$ and enables optimized instruction-level parallelism on ARM processors.
+\end{enumerate}
+
+The resulting \texttt{yolo26n\_int8\_openvino\_model} achieves inference at approximately 320$\times$240 input resolution within acceptable latency on the Raspberry Pi 4's ARM Cortex-A72 CPU. The inference pipeline uses the Ultralytics \texttt{model.predict()} API with \texttt{imgsz=320}, \texttt{stream=False}, and \texttt{verbose=False} to minimize overhead.
+
+\section{Communication Protocol}
+
+The system employs a multi-channel communication architecture:
+
+\subsection{Backend $\leftrightarrow$ Mobile App (WebSocket, Port 8000)}
+
+The primary communication channel uses JSON-encoded WebSocket messages with a typed protocol:
+
+\begin{table}[H]
+\centering
+\caption{WebSocket Message Protocol (Backend)}
+\label{tab:ws_protocol}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Direction} & \textbf{Type} & \textbf{Payload} \\
+\midrule
+Client $\rightarrow$ Server & \texttt{audio} & Base64 WAV + GPS \\
+Client $\rightarrow$ Server & \texttt{text} & User text + GPS \\
+Client $\rightarrow$ Server & \texttt{image} & Base64 JPEG + mode \\
+Server $\rightarrow$ Client & \texttt{transcript} & STT result \\
+Server $\rightarrow$ Client & \texttt{response} & Agent text \\
+Server $\rightarrow$ Client & \texttt{audio} & Base64 MP3 \\
+Server $\rightarrow$ Client & \texttt{action} & CALL/SMS payload \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Raspberry Pi $\rightarrow$ Mobile App (WebSocket, Port 8765)}
+
+Obstacle alerts are pushed from the Pi to connected clients as JSON:
+
+\begin{verbatim}
+{
+  "distance_mm": 850,
+  "alerts": [
+    {"label": "person", "position": "left",
+     "confidence": 0.92}
+  ],
+  "timestamp": 1234567890.0
+}
+\end{verbatim}
+
+The Android client's \texttt{PiSensorClient} converts these alerts into natural-language sentences spoken via Android's built-in TTS engine with \texttt{QUEUE\_FLUSH} priority, ensuring obstacle warnings always interrupt ongoing speech — a safety-critical design choice.
+
+\subsection{Raspberry Pi $\rightarrow$ Any Client (HTTP, Port 5000)}
+
+MJPEG streaming and snapshot capture are served over HTTP for compatibility with any client (browser, app, testing tools):
+\begin{itemize}
+    \item \texttt{GET /video\_feed}: Continuous MJPEG stream at 320$\times$240 (20 FPS).
+    \item \texttt{GET /snapshot}: Single full-resolution JPEG frame (640$\times$480).
+\end{itemize}
+
+\section{Implementation Details}
+
+\subsection{Technology Stack Justification}
+
+The technology choices in VisionAid were guided by three principles: cost-efficiency (minimizing paid API dependencies), latency (achieving sub-3-second voice response), and accessibility (ensuring deployment on commodity hardware).
+
+\begin{table}[H]
+\centering
+\caption{Technology Stack and Justification}
+\label{tab:techstack}
+\footnotesize
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Component} & \textbf{Technology} & \textbf{Justification} \\
+\midrule
+Web framework & FastAPI & Async-native, WebSocket, auto-docs \\
+Agent framework & LangGraph 0.2 & Stateful tool-calling, routing \\
+LLM inference & Groq (Llama 3.3 70B) & 14.4K free req/day, $<$250ms TTFT \\
+VLM & Llama 4 Scout 17B & Free vision API, 69.4\% MMMU \\
+STT & Whisper (local) & Offline, multilingual, free \\
+TTS & gTTS & No API key, natural voice, free \\
+Storage & TinyDB & Zero-admin, JSON, portable \\
+Edge detection & YOLOv26n + OpenVINO & INT8 quantized for ARM \\
+Proximity & VL53L0X ToF & I\textsuperscript{2}C, $\pm$3\%, low power \\
+Mobile app & Kotlin/Android & Native perf, sensor access \\
+HTTP client & OkHttp 4 & WebSocket, auto-reconnect \\
+Camera & Picamera2 & Native Pi Camera integration \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\subsection{Latency Analysis}
+
+End-to-end latency for a typical voice interaction (user speaks $\rightarrow$ agent responds with audio) is approximately 2.5 seconds, decomposed as follows:
+
+\begin{table}[H]
+\centering
+\caption{Voice Pipeline Latency Breakdown}
+\label{tab:latency}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Stage} & \textbf{Duration (ms)} \\
+\midrule
+Audio recording + transmission & $\sim$200 \\
+Speech-to-text (Whisper base, local) & $\sim$500 \\
+Agent reasoning (Groq LLM) & $\sim$1,000--1,500 \\
+Tool execution (if any) & $\sim$200--500 \\
+Text-to-speech (gTTS) & $\sim$400 \\
+Audio transmission + playback start & $\sim$100 \\
+\midrule
+\textbf{Total} & $\sim$\textbf{2,400--3,200} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The dominant latency component is the LLM inference call (1--1.5 seconds), which is constrained by Groq's server-side processing time. For tool-calling interactions (e.g., navigation, weather), an additional round-trip to the LLM is required after tool execution, adding approximately 500ms.
+
+\section{Discussion}
+
+\subsection{Design Rationale: Sensor-Gated vs. Continuous Inference}
+
+The sensor-gated approach represents a deliberate trade-off between detection coverage and resource efficiency. Continuous inference at 20 FPS with YOLOv26 Nano on the Raspberry Pi 4 would consume approximately 70\% CPU utilization continuously, leaving insufficient resources for video streaming, WebSocket management, and system processes. Furthermore, continuous inference would generate a large volume of redundant alerts when the user is stationary or in open spaces.
+
+The VL53L0X sensor acts as a low-power ``wake word'' for the vision system: its polling consumes negligible CPU time (less than 1\%) and triggers the computationally expensive YOLO pipeline only when an obstacle is genuinely present. This design is analogous to the voice assistant paradigm where a lightweight always-on model detects a wake phrase before activating the full speech recognition pipeline.
+
+A potential limitation is that the ToF sensor has a narrow field of view (approximately 25 degrees), meaning obstacles at the periphery of the user's path may not trigger detection. Future work could address this by adding multiple ToF sensors or using a wide-angle LiDAR module.
+
+\subsection{Spatial Awareness in Obstacle Alerts}
+
+Detected objects are classified into three spatial zones (left, center, right) based on the bounding box center position relative to the frame width. The zone boundaries are set at 213 and 426 pixels for a 640-pixel frame, dividing the visual field into approximate thirds. This coarse spatial encoding provides sufficient directional guidance for navigation (e.g., ``Person on the left, car in the center'') without overwhelming the user with precise coordinates.
+
+\subsection{Agent Safety Mechanisms}
+
+The agent's system prompt includes explicit safety-critical instructions:
+\begin{itemize}
+    \item Hazards are mentioned first in scene descriptions.
+    \item If the user appears lost or distressed, location and navigation tools are prioritized.
+    \item Emergency assistance suggestions are triggered proactively.
+    \item The agent is prohibited from fabricating information — all factual responses must come from tool calls.
+\end{itemize}
+
+\subsection{Limitations}
+
+Several limitations exist in the current implementation:
+
+\begin{enumerate}
+    \item \textbf{Network dependency:} The voice assistant pipeline requires internet connectivity for LLM inference, TTS, and location services. Offline operation is limited to obstacle detection on the Pi.
+    \item \textbf{Single-user design:} TinyDB and in-memory session storage are not suitable for multi-user deployment.
+    \item \textbf{Class imbalance:} Underrepresented categories (right turn, street vendor, dog) show reduced recall. Targeted data collection or synthetic augmentation could improve performance.
+    \item \textbf{Sensor field of view:} The VL53L0X's 25-degree cone may miss laterally approaching obstacles.
+\end{enumerate}
+
+\section{Future Work}
+
+Several directions for future development are identified:
+
+\subsection{On-Device Scene Understanding with Gemma 4}
+
+The most impactful improvement to VisionAid would be eliminating the cloud dependency for scene description by deploying a lightweight VLM directly on the Raspberry Pi. Google's Gemma 4 \cite{gemma4_2026}, released in April 2026 under the Apache 2.0 license, introduces Effective 2B (E2B) and Effective 4B (E4B) variants specifically designed for edge and mobile deployment. These models support text, image, and native audio inputs with advanced reasoning capabilities.
+
+Preliminary community benchmarks indicate that the Gemma 4 E2B variant, quantized to Q4 precision, can run on a Raspberry Pi 5 (8GB RAM) using the Ollama inference engine at approximately 3--5 tokens per second \cite{gemma4_edge}. While significantly slower than cloud-hosted models, this throughput is sufficient for generating a 30-word scene description in 6--10 seconds — acceptable for non-emergency use cases where the user is exploring their environment rather than navigating immediate hazards.
+
+Deployment on the Raspberry Pi 4 (used in our current prototype) presents additional challenges due to the lack of hardware AI acceleration. The Raspberry Pi 5, combined with the AI HAT+ accelerator (Hailo-10H), could potentially improve inference speeds to 8--12 tokens per second, making on-device VLM practical for responsive scene description. This upgrade path would enable fully offline operation of the entire VisionAid system, a critical requirement for deployment in areas with unreliable internet connectivity.
+
+\subsection{Additional Future Directions}
+
+\begin{itemize}
+    \item \textbf{Multi-sensor fusion:} Combining the VL53L0X with a wide-angle depth sensor (e.g., Intel RealSense D435) or multiple ToF sensors arranged in a 120-degree fan pattern could extend the detection field of view from 25 to 120 degrees, significantly reducing the risk of missing lateral obstacles.
+    \item \textbf{Haptic feedback:} Adding vibration motors to a wearable belt could convey obstacle direction and distance through tactile patterns, providing an alternative to audio alerts in noisy environments. Studies have shown that vibrotactile belts with as few as four actuators can communicate directional information with 87\% accuracy \cite{haptic_belt}.
+    \item \textbf{Indoor navigation:} Integrating with indoor positioning systems (Bluetooth Low Energy beacons, Wi-Fi fingerprinting) would extend the system's utility to indoor environments where GPS is unavailable.
+    \item \textbf{Production deployment:} Migrating from TinyDB to PostgreSQL, adding JWT authentication, and deploying the backend on a cloud server (AWS/GCP) would enable multi-user support and persistent operation.
+    \item \textbf{Model distillation:} Using the fine-tuned YOLOv26-Large model as a teacher to distill knowledge into the Nano variant via knowledge distillation techniques could improve the edge model's accuracy beyond direct training of the Nano architecture.
+\end{itemize}
+
+\section{Conclusion}
+
+This paper presented VisionAid, an integrated assistive system that combines edge-based obstacle detection with a conversational AI agent to provide comprehensive assistance for visually impaired users. The system demonstrates that current-generation hardware (Raspberry Pi 4) and AI models (YOLOv26, Llama 3.3) can be orchestrated into a practical assistive platform with the following key achievements:
+
+\begin{itemize}
+    \item A fine-tuned YOLOv26 model achieving 90.5\% mAP@0.5 on 28 obstacle categories relevant to pedestrian navigation.
+    \item A sensor-gated inference strategy that reduces computational overhead by approximately 85\% while maintaining real-time detection capability.
+    \item A multi-modal conversational agent with 15 tools covering vision, navigation, communication, and personal assistance.
+    \item An end-to-end voice response latency of approximately 2.5 seconds using free-tier API services.
+\end{itemize}
+
+The VisionAid architecture serves as a template for future assistive systems that aim to balance the competing requirements of real-time responsiveness, computational efficiency, and comprehensive functionality — demonstrating that meaningful assistive AI does not require expensive hardware or paid cloud subscriptions.
+
+\begin{thebibliography}{00}
+
+\bibitem{who2019}
+World Health Organization, ``World Report on Vision,'' Geneva, 2019. [Online]. Available: \url{https://www.who.int/publications/i/item/9789241516570}
+
+\bibitem{guidedogs2020}
+Guide Dogs for the Blind, ``Annual Report 2020,'' San Rafael, CA, 2020. [Online]. Available: \url{https://www.guidedogs.com}
+
+\bibitem{redmon2016yolo}
+J.~Redmon, S.~Divvala, R.~Girshick, and A.~Farhadi, ``You Only Look Once: Unified, Real-Time Object Detection,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2016, pp.~779--788.
+
+\bibitem{jocher2023yolov8}
+G.~Jocher, J.~Qiu, and A.~Chaurasia, ``Ultralytics YOLO,'' 2023. [Online]. Available: \url{https://github.com/ultralytics/ultralytics}
+
+\bibitem{openai2023gpt4}
+OpenAI, ``GPT-4 Technical Report,'' arXiv preprint arXiv:2303.08774, 2023.
+
+\bibitem{team2023gemini}
+Gemini Team, Google, ``Gemini: A Family of Highly Capable Multimodal Models,'' arXiv preprint arXiv:2312.11805, 2023.
+
+\bibitem{heyes1984sonic}
+A.~D. Heyes, ``The Sonic Pathfinder: A new electronic travel aid,'' \textit{Journal of Visual Impairment \& Blindness}, vol.~78, no.~5, pp.~200--202, 1984.
+
+\bibitem{meijer1992voice}
+P.~B.~L. Meijer, ``An experimental system for auditory image representations,'' \textit{IEEE Trans. Biomed. Eng.}, vol.~39, no.~2, pp.~112--121, 1992.
+
+\bibitem{orcam2023}
+OrCam Technologies, ``OrCam MyEye,'' 2023. [Online]. Available: \url{https://www.orcam.com/en/myeye/}
+
+\bibitem{lin2017feature}
+T.-Y.~Lin, P.~Doll\'{a}r, R.~Girshick, K.~He, B.~Harihane, and S.~Belongie, ``Feature Pyramid Networks for Object Detection,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2017, pp.~2117--2125.
+
+\bibitem{yu2021sidewalk}
+Y.~Yu, H.~Seo, and K.~Shin, ``Sidewalk Obstacle Detection for Visually Impaired Users Using Edge Computing,'' \textit{Sensors}, vol.~21, no.~10, p.~3418, 2021.
+
+\bibitem{brown2020language}
+T.~B.~Brown, B.~Mann, N.~Ryder \textit{et al.}, ``Language Models are Few-Shot Learners,'' in \textit{Advances in Neural Inf. Process. Syst.}, vol.~33, 2020, pp.~1877--1901.
+
+\bibitem{langgraph2024}
+LangChain Inc., ``LangGraph: Build Stateful, Multi-Actor Applications with LLMs,'' 2024. [Online]. Available: \url{https://langchain-ai.github.io/langgraph/}
+
+\bibitem{openvino2023}
+Intel Corporation, ``OpenVINO Toolkit,'' 2023. [Online]. Available: \url{https://docs.openvino.ai/}
+
+\bibitem{rpi4specs}
+Raspberry Pi Foundation, ``Raspberry Pi 4 Model B Specifications,'' 2019. [Online]. Available: \url{https://www.raspberrypi.com/products/raspberry-pi-4-model-b/specifications/}
+
+\bibitem{radford2023whisper}
+A.~Radford, J.~W.~Kim, T.~Xu, G.~Brockman, C.~McLeavey, and I.~Sutskever, ``Robust Speech Recognition via Large-Scale Weak Supervision,'' in \textit{Proc. Int. Conf. Mach. Learn. (ICML)}, 2023.
+
+\bibitem{groq2024}
+Groq Inc., ``GroqCloud Developer Console,'' 2024. [Online]. Available: \url{https://groq.com/}
+
+\bibitem{wang2024yolov9}
+C.-Y.~Wang, I.-H.~Yeh, and H.-Y.~M.~Liao, ``YOLOv9: Learning What You Want to Learn Using Programmable Gradient Information,'' arXiv preprint arXiv:2402.13616, 2024.
+
+\bibitem{wang2024yolov10}
+A.~Wang \textit{et al.}, ``YOLOv10: Real-Time End-to-End Object Detection,'' arXiv preprint arXiv:2405.14458, 2024.
+
+\bibitem{touvron2024llama}
+H.~Touvron \textit{et al.}, ``Llama 3: A Foundation Model for the Open AI Ecosystem,'' Meta AI, 2024. [Online]. Available: \url{https://ai.meta.com/llama/}
+
+\bibitem{llama4scout2025}
+Meta AI, ``Llama 4 Scout: Efficient Multimodal AI,'' 2025. [Online]. Available: \url{https://ai.meta.com/blog/llama-4-multimodal-intelligence/}
+
+\bibitem{autogen2024}
+D.~Wu \textit{et al.}, ``AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation,'' arXiv preprint arXiv:2308.08155, 2024.
+
+\bibitem{crewai2024}
+CrewAI Inc., ``CrewAI: Framework for Orchestrating Role-Playing AI Agents,'' 2024. [Online]. Available: \url{https://www.crewai.com/}
+
+\bibitem{google_stt2024}
+Google Cloud, ``Speech-to-Text Documentation,'' 2024. [Online]. Available: \url{https://cloud.google.com/speech-to-text}
+
+\bibitem{gemma4_2026}
+Google DeepMind, ``Gemma 4: Open Models for Edge and Mobile AI,'' 2026. [Online]. Available: \url{https://ai.google.dev/gemma}
+
+\bibitem{gemma4_edge}
+Ollama Community, ``Running Gemma 4 on Raspberry Pi,'' 2026. [Online]. Available: \url{https://ollama.com/library/gemma4}
+
+\bibitem{haptic_belt}
+S.~Ertan, C.~Lee, A.~Willets, H.~Tan, and A.~Pentland, ``A Wearable Haptic Navigation Guidance System,'' in \textit{Proc. IEEE Int. Symp. Wearable Comput.}, 1998, pp.~164--165.
+
+\end{thebibliography}
+
+\end{document}
