@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VisionAid</string>
+    <string name="settings_title">Settings</string>
+    <string name="tap_to_speak">Tap to speak</string>
+    <string name="listening">Listening…</string>
+    <string name="processing">Processing…</string>
+    <string name="speaking">Speaking…</string>
+    <string name="connecting">Connecting…</string>
+    <string name="disconnected">Disconnected</string>
+</resources>
