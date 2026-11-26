@@ -1,0 +1,14 @@
+services:
+  visionaid-api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8000"
+      DEBUG: "false"
+    volumes:
+      - ./backend/mock:/app/mock:ro
+    restart: unless-stopped
